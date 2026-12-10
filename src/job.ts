@@ -6,6 +6,7 @@ import { deleteAll } from './core/run.ts';
 import { plural } from './core/repos.ts';
 import { deleteRepo, type Repo } from './github/api.ts';
 import { getState, setState, type Job } from './session.ts';
+import { startKeepAlive, stopKeepAlive, updateKeepAlive } from '../modules/keep-alive/index.ts';
 
 let stopRequested = false;
 
@@ -48,11 +49,35 @@ export async function startJob(list: Repo[]) {
   }
   await Notifications.requestPermissionsAsync().catch(() => {});
 
-  const res = await deleteAll(
-    list.map((r) => r.fullName),
-    (name) => deleteRepo(token, name),
-    { onProgress: (results) => patchJob({ results }), shouldStop: () => stopRequested },
-  );
+  // A foreground service stops Android from freezing the app while the user is elsewhere.
+  const n = list.length;
+  const title = `Deleting ${plural(n, 'repo')}`;
+  try {
+    startKeepAlive(title, `0 of ${n} done`, 0, n);
+  } catch {
+    // Without the service the run still works while the app stays open.
+  }
+
+  let res;
+  try {
+    res = await deleteAll(
+      list.map((r) => r.fullName),
+      (name) => deleteRepo(token, name),
+      {
+        onProgress: (results) => {
+          patchJob({ results });
+          try {
+            updateKeepAlive(title, `${results.length} of ${n} done`, results.length, n);
+          } catch {}
+        },
+        shouldStop: () => stopRequested,
+      },
+    );
+  } finally {
+    try {
+      stopKeepAlive();
+    } catch {}
+  }
 
   // Drop deleted repos from the list and the selection; failures stay selected for a retry.
   const gone = new Set(res.results.filter((r) => r.ok).map((r) => r.name));
