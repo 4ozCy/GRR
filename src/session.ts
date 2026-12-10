@@ -2,6 +2,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 import { listRepos, type Repo, type User } from './github/api.ts';
+import type { Outcome } from './core/run.ts';
 
 type State = {
   token: string | null;
@@ -12,9 +13,20 @@ type State = {
   selected: Set<number>;
   loading: boolean;
   loadError: string | null;
+  /** The delete run. Lives here, not in a screen, so it keeps going when the user leaves the screen. */
+  job: Job | null;
 };
 
-let state: State = { token: null, user: null, scopes: null, repos: null, selected: new Set(), loading: false, loadError: null };
+export type Job = {
+  list: Repo[];
+  results: Outcome[];
+  status: 'running' | 'done';
+  stopping: boolean;
+  stopped: boolean;
+  fatal: string | null;
+};
+
+let state: State = { token: null, user: null, scopes: null, repos: null, selected: new Set(), loading: false, loadError: null, job: null };
 const listeners = new Set<() => void>();
 
 export function setState(patch: Partial<State>) {
@@ -32,7 +44,7 @@ export const saveToken = (t: string) => SecureStore.setItemAsync(KEY, t);
 
 export async function signOut() {
   await SecureStore.deleteItemAsync(KEY);
-  setState({ token: null, user: null, scopes: null, repos: null, selected: new Set() });
+  setState({ token: null, user: null, scopes: null, repos: null, selected: new Set(), job: null });
 }
 
 /** A classic token without delete_repo can list repos but every delete fails. */

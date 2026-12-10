@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { FlatList, Linking, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,32 +8,39 @@ import { ConfirmSheet } from '../components/confirm-sheet.tsx';
 import { Button, Field, Icon, Message, ProgressBar, Stat, StatusPanel, footer, text } from '../components/ui.tsx';
 import { Stage } from '../components/vfx.tsx';
 import { plural, sortRepos } from '../core/repos.ts';
-import { deleteAll, type Outcome } from '../core/run.ts';
-import { deleteRepo, RESTORE_URL } from '../github/api.ts';
+import { clearJob, startJob, stopJob } from '../job.ts';
+import { RESTORE_URL } from '../github/api.ts';
 import { enterFade, enterUp } from '../motion.ts';
-import { getState, missingDeleteScope, setState, useSession } from '../session.ts';
+import { missingDeleteScope, useSession } from '../session.ts';
 import { colors, radius, space, type } from '../theme.ts';
-
-type Phase = { kind: 'review' } | { kind: 'working'; results: Outcome[] } | { kind: 'done'; results: Outcome[]; stopped: boolean; fatal: string | null };
 
 export default function Review() {
   const insets = useSafeAreaInsets();
-  const { token, user, scopes, repos, selected } = useSession((s) => s);
-  const [phase, setPhase] = useState<Phase>({ kind: 'review' });
+  const token = useSession((s) => s.token);
+  const user = useSession((s) => s.user);
+  const scopes = useSession((s) => s.scopes);
+  const repos = useSession((s) => s.repos);
+  const selected = useSession((s) => s.selected);
+  const job = useSession((s) => s.job);
   const [typed, setTyped] = useState('');
   const [asking, setAsking] = useState(false);
-  const stop = useRef(false);
-  const [stopping, setStopping] = useState(false);
 
-  // The list as it was when the review opened; deleting doesn't reshuffle it under the user's eyes.
+  // Before a run: the selection, sorted. During or after a run: the list the run was started with.
   const picked = useMemo(() => sortRepos((repos ?? []).filter((r) => selected.has(r.id)), 'oldest'), [repos, selected]);
-  const [list] = useState(picked);
+  const list = job?.list ?? picked;
+  const phase = job
+    ? job.status === 'running'
+      ? { kind: 'working' as const, results: job.results }
+      : { kind: 'done' as const, results: job.results, stopped: job.stopped, fatal: job.fatal }
+    : { kind: 'review' as const };
+  const stopping = job?.stopping ?? false;
 
+  const jobStatus = job?.status;
+  const jobFailed = job?.results.some((r) => !r.ok) || !!job?.fatal;
   useEffect(() => {
-    if (phase.kind !== 'done') return;
-    const failed = phase.results.some((r) => !r.ok) || phase.fatal;
-    Haptics.notificationAsync(failed ? Haptics.NotificationFeedbackType.Warning : Haptics.NotificationFeedbackType.Success);
-  }, [phase]);
+    if (jobStatus !== 'done') return;
+    Haptics.notificationAsync(jobFailed ? Haptics.NotificationFeedbackType.Warning : Haptics.NotificationFeedbackType.Success);
+  }, [jobStatus, jobFailed]);
 
   if (!token || !user) return <Message icon="lock-outline" title="Signed out" body="Go back and sign in again." />;
   if (!list.length) return <Message icon="checklist" title="Nothing selected" body="Go back and pick the repos to delete." action={<Button label="Back" onPress={() => router.back()} />} />;
@@ -42,23 +49,6 @@ export default function Review() {
   const confirmed = typed.trim().toLowerCase() === user.login.toLowerCase();
   const noScope = missingDeleteScope(scopes);
   const statusOf = (name: string) => (phase.kind === 'review' ? undefined : phase.results.find((r) => r.name === name));
-
-  async function run() {
-    stop.current = false;
-    setStopping(false);
-    setPhase({ kind: 'working', results: [] });
-    const res = await deleteAll(
-      list.map((r) => r.fullName),
-      (name) => deleteRepo(token!, name),
-      { onProgress: (results) => setPhase({ kind: 'working', results }), shouldStop: () => stop.current },
-    );
-    // Drop deleted repos from the list and the selection; failures stay selected for a retry.
-    const gone = new Set(res.results.filter((r) => r.ok).map((r) => r.name));
-    const s = getState();
-    const left = (s.repos ?? []).filter((r) => !gone.has(r.fullName));
-    setState({ repos: left, selected: new Set([...s.selected].filter((id) => left.some((r) => r.id === id))) });
-    setPhase({ kind: 'done', ...res });
-  }
 
   const results = phase.kind === 'review' ? [] : phase.results;
   const deleted = results.filter((r) => r.ok).length;
@@ -103,9 +93,9 @@ export default function Review() {
                     <StatusPanel tone="busy" title={stopping ? 'Stopping after this one…' : 'Deleting repos…'}>
                       <ProgressBar value={results.length / n} />
                       <Text style={text.body}>
-                        {results.length} of {n} done. Keep the app open.
+                        {results.length} of {n} done. You can leave the app; we’ll notify you when it’s done.
                       </Text>
-                      <Button label="Stop" icon="stop" kind="secondary" disabled={stopping} onPress={() => ((stop.current = true), setStopping(true))} />
+                      <Button label="Stop" icon="stop" kind="secondary" disabled={stopping} onPress={stopJob} />
                     </StatusPanel>
                   ) : (
                     <>
@@ -124,7 +114,13 @@ export default function Review() {
                         <Text style={text.small}>Changed your mind? GitHub keeps most deleted repos for 90 days. Forks usually can’t come back.</Text>
                       ) : null}
                       {deleted ? <Button label="Restore on GitHub" icon="restore" kind="secondary" onPress={() => Linking.openURL(RESTORE_URL)} /> : null}
-                      <Button label="Done" onPress={() => router.back()} />
+                      <Button
+                        label="Done"
+                        onPress={() => {
+                          clearJob();
+                          router.back();
+                        }}
+                      />
                     </>
                   )}
                 </Animated.View>
@@ -184,12 +180,13 @@ export default function Review() {
           { icon: 'inventory-2', text: 'Each repo is deleted from GitHub with its issues, pull requests, wiki, releases and stars.' },
           { icon: 'restore', text: 'GitHub keeps most deleted repos for 90 days under Settings › Repositories. Forks usually can’t be restored.' },
           { icon: 'pan-tool', text: 'Repos go one at a time, oldest first. You can stop part-way.' },
+          { icon: 'notifications', text: 'Keeps going if you leave the app, and sends a notification when it’s done.' },
         ]}
         confirmLabel="Delete"
         onCancel={() => setAsking(false)}
         onConfirm={() => {
           setAsking(false);
-          run();
+          startJob(list);
         }}
       />
     </View>

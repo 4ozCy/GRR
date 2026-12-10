@@ -1,0 +1,69 @@
+// The delete run. It lives outside any screen, so leaving the review screen or the app doesn't stop it.
+// When it finishes while the app is in the background, a notification tells the user.
+import * as Notifications from 'expo-notifications';
+import { AppState, Platform } from 'react-native';
+import { deleteAll } from './core/run.ts';
+import { plural } from './core/repos.ts';
+import { deleteRepo, type Repo } from './github/api.ts';
+import { getState, setState, type Job } from './session.ts';
+
+let stopRequested = false;
+
+const patchJob = (patch: Partial<Job>) => {
+  const job = getState().job;
+  if (job) setState({ job: { ...job, ...patch } });
+};
+
+export function stopJob() {
+  stopRequested = true;
+  patchJob({ stopping: true });
+}
+
+/** Clears a finished run so the next one starts clean. */
+export function clearJob() {
+  setState({ job: null });
+}
+
+async function notifyDone(deleted: number, failed: number, stopped: boolean, fatal: string | null) {
+  // In the foreground the screen already shows the result, so only notify when the app is away.
+  if (AppState.currentState === 'active') return;
+  const title = fatal ? 'GHRR stopped' : stopped ? 'GHRR stopped early' : failed ? 'GHRR finished with errors' : 'GHRR finished';
+  const body = fatal
+    ? fatal
+    : `${plural(deleted, 'repo')} deleted${failed ? `, ${plural(failed, 'repo')} failed` : ''}. Open the app to review.`;
+  await Notifications.scheduleNotificationAsync({ content: { title, body }, trigger: { channelId: 'deletes' } }).catch(() => {});
+}
+
+export async function startJob(list: Repo[]) {
+  const token = getState().token;
+  if (!token || getState().job?.status === 'running') return;
+  stopRequested = false;
+  setState({ job: { list, results: [], status: 'running', stopping: false, stopped: false, fatal: null } });
+
+  if (Platform.OS === 'android') {
+    await Notifications.setNotificationChannelAsync('deletes', {
+      name: 'Delete progress',
+      importance: 3, // AndroidImportance.DEFAULT: shows in the shade, no heads-up pop
+    }).catch(() => {});
+  }
+  await Notifications.requestPermissionsAsync().catch(() => {});
+
+  const res = await deleteAll(
+    list.map((r) => r.fullName),
+    (name) => deleteRepo(token, name),
+    { onProgress: (results) => patchJob({ results }), shouldStop: () => stopRequested },
+  );
+
+  // Drop deleted repos from the list and the selection; failures stay selected for a retry.
+  const gone = new Set(res.results.filter((r) => r.ok).map((r) => r.name));
+  const s = getState();
+  const left = (s.repos ?? []).filter((r) => !gone.has(r.fullName));
+  setState({
+    repos: left,
+    selected: new Set([...s.selected].filter((id) => left.some((r) => r.id === id))),
+    job: s.job && { ...s.job, results: res.results, status: 'done', stopping: false, stopped: res.stopped, fatal: res.fatal },
+  });
+
+  const deleted = res.results.filter((r) => r.ok).length;
+  await notifyDone(deleted, res.results.length - deleted, res.stopped, res.fatal);
+}
