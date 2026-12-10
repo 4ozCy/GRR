@@ -8,7 +8,7 @@ import { ConfirmSheet } from '../components/confirm-sheet.tsx';
 import { Button, Field, Icon, Message, ProgressBar, Stat, StatusPanel, footer, text } from '../components/ui.tsx';
 import { Stage } from '../components/vfx.tsx';
 import { plural, sortRepos } from '../core/repos.ts';
-import { clearJob, startJob, stopJob } from '../job.ts';
+import { askBackgroundPermission, clearJob, startJob, stopJob } from '../job.ts';
 import { RESTORE_URL } from '../github/api.ts';
 import { enterFade, enterUp } from '../motion.ts';
 import { missingDeleteScope, useSession } from '../session.ts';
@@ -184,8 +184,9 @@ export default function Review() {
         ]}
         confirmLabel="Delete"
         onCancel={() => setAsking(false)}
-        onConfirm={() => {
+        onConfirm={async () => {
           setAsking(false);
+          await askBackgroundPermission();
           startJob(list);
         }}
       />

@@ -1,14 +1,39 @@
 // The delete run. It lives outside any screen, so leaving the review screen or the app doesn't stop it.
 // When it finishes while the app is in the background, a notification tells the user.
 import * as Notifications from 'expo-notifications';
-import { AppState, Platform } from 'react-native';
+import { Alert, AppState, Linking, Platform } from 'react-native';
 import { deleteAll } from './core/run.ts';
 import { plural } from './core/repos.ts';
 import { deleteRepo, type Repo } from './github/api.ts';
 import { getState, setState, type Job } from './session.ts';
-import { startKeepAlive, stopKeepAlive, updateKeepAlive } from '../modules/keep-alive/index.ts';
+import { isUnrestricted, startKeepAlive, stopKeepAlive, updateKeepAlive } from '../modules/keep-alive/index.ts';
 
 let stopRequested = false;
+
+/**
+ * Asks once for unrestricted battery use, the Android setting that stops the OS freezing the app in the background.
+ * Resolves right away when it's already on or the platform has no such setting.
+ */
+export function askBackgroundPermission(): Promise<void> {
+  if (Platform.OS !== 'android' || isUnrestricted()) return Promise.resolve();
+  return new Promise((resolve) => {
+    Alert.alert(
+      'Keep deletes running',
+      'Android pauses apps in the background to save battery, so deletes stop when you leave GHRR. Allow unrestricted battery use so they keep going.',
+      [
+        { text: 'Not now', style: 'cancel', onPress: () => resolve() },
+        {
+          text: 'Allow',
+          onPress: () => {
+            Linking.sendIntent('android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', [{ key: 'package', value: 'com.ghrr.app' }]).catch(() => {});
+            resolve();
+          },
+        },
+      ],
+      { cancelable: false },
+    );
+  });
+}
 
 const patchJob = (patch: Partial<Job>) => {
   const job = getState().job;

@@ -2,6 +2,7 @@ package expo.modules.keepalive
 
 import android.content.Intent
 import android.os.Build
+import android.os.PowerManager
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -30,6 +31,11 @@ class KeepAliveModule : Module() {
 
     Function("stop") {
       context.stopService(Intent(context, KeepAliveService::class.java))
+    }
+
+    // True when the user has set the app to unrestricted battery use, so Android won't freeze it in the background.
+    Function("isUnrestricted") {
+      context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
     }
   }
 }
