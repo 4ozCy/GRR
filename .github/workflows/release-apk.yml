@@ -33,6 +33,16 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      # Gradle downloads and caches are the slow part of a from-scratch Android build. They don't change the APK.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('package-lock.json', 'app.json') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
       - uses: expo/expo-github-action@v8
         with:
           eas-version: latest
