@@ -1,0 +1,38 @@
+{
+  "expo": {
+    "name": "GHRR",
+    "slug": "ghrr",
+    "version": "1.0.0",
+    "scheme": "ghrr",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0B0B0A",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.ghrr.app"
+    },
+    "android": {
+      "package": "com.ghrr.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#0B0B0A",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": ["expo-router", "expo-status-bar", "expo-font", "expo-secure-store"],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      }
+    },
+    "owner": "zsite"
+  }
+}
