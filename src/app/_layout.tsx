@@ -39,6 +39,8 @@ export default function RootLayout() {
         <Stack.Screen name="repos" options={{ headerShown: false, animation: 'fade' }} />
         <Stack.Screen name="review" options={{ title: 'REVIEW' }} />
         <Stack.Screen name="insights" options={{ title: 'INSIGHTS' }} />
+        <Stack.Screen name="repo/[id]" options={{ title: 'REPO' }} />
+        <Stack.Screen name="create" options={{ title: 'NEW REPO' }} />
       </Stack>
     </GestureHandlerRootView>
   );

@@ -59,6 +59,25 @@ export function setList(source: Source, list: Repo[]) {
   setState(patch);
 }
 
+/** Puts a fresh copy of a repo into every list that has it. */
+export function replaceRepo(repo: Repo) {
+  const lists: State['lists'] = {};
+  for (const [k, list] of Object.entries(state.lists) as [Source, Repo[]][]) lists[k] = list.map((r) => (r.id === repo.id ? repo : r));
+  setState({ lists });
+}
+
+/** Adds a repo to a list that has loaded. */
+export function addRepo(source: Source, repo: Repo) {
+  const list = state.lists[source];
+  if (list && !list.some((r) => r.id === repo.id)) setState({ lists: { ...state.lists, [source]: [...list, repo] } });
+}
+
+export function removeRepo(id: number) {
+  const lists: State['lists'] = {};
+  for (const [k, list] of Object.entries(state.lists) as [Source, Repo[]][]) lists[k] = list.filter((r) => r.id !== id);
+  setState({ lists, selected: new Set([...state.selected].filter((x) => x !== id)) });
+}
+
 // The token lives in the Android Keystore-backed SecureStore, never in plain storage.
 const KEY = 'gh_token';
 export const loadToken = () => SecureStore.getItemAsync(KEY);

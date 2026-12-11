@@ -20,6 +20,12 @@ export type Repo = {
   hasIssues: boolean;
   hasWiki: boolean;
   hasProjects: boolean;
+  homepage: string | null;
+  defaultBranch: string;
+  isTemplate: boolean;
+  forks: number;
+  openIssues: number;
+  owner: string;
 };
 
 export type User = { login: string; name: string | null; avatar: string };
@@ -56,7 +62,11 @@ async function call(token: string, path: string, method = 'GET', body?: unknown)
   if (res.ok) return res;
   let msg = '';
   try {
-    msg = ((await res.json()) as { message?: string }).message ?? '';
+    // 422s carry the useful part in errors[0], e.g. "name already exists on this account".
+    const j = (await res.json()) as { message?: string; errors?: ({ message?: string } | string)[] };
+    const first = j.errors?.[0];
+    const detail = typeof first === 'string' ? first : first?.message;
+    msg = [j.message, detail].filter(Boolean).join(': ');
   } catch {
     // Body isn't JSON; the status alone explains it.
   }
@@ -104,7 +114,39 @@ type RawRepo = {
   has_issues: boolean;
   has_wiki: boolean;
   has_projects: boolean;
+  homepage: string | null;
+  default_branch: string;
+  is_template?: boolean;
+  forks_count: number;
+  open_issues_count: number;
+  owner: { login: string };
 };
+
+export const toRepo = (r: RawRepo): Repo => ({
+  id: r.id,
+  name: r.name,
+  fullName: r.full_name,
+  private: r.private,
+  fork: r.fork,
+  archived: r.archived,
+  createdAt: r.created_at,
+  pushedAt: r.pushed_at,
+  size: r.size,
+  stars: r.stargazers_count,
+  description: r.description,
+  language: r.language,
+  topics: r.topics ?? [],
+  url: r.html_url,
+  hasIssues: r.has_issues,
+  hasWiki: r.has_wiki,
+  hasProjects: r.has_projects,
+  homepage: r.homepage || null,
+  defaultBranch: r.default_branch,
+  isTemplate: !!r.is_template,
+  forks: r.forks_count,
+  openIssues: r.open_issues_count,
+  owner: r.owner.login,
+});
 
 const LIST_PATH: Record<Source, string> = {
   // Only repos the user owns: org repos and collaborations aren't theirs to delete.
@@ -120,26 +162,7 @@ export async function listRepos(token: string, source: Source = 'owned'): Promis
   for (let page = 1; page < 200; page++) {
     const res = await call(token, `${base}${base.endsWith('?') ? '' : '&'}per_page=100&page=${page}`);
     const batch = (await res.json()) as RawRepo[];
-    for (const r of batch)
-      out.push({
-        id: r.id,
-        name: r.name,
-        fullName: r.full_name,
-        private: r.private,
-        fork: r.fork,
-        archived: r.archived,
-        createdAt: r.created_at,
-        pushedAt: r.pushed_at,
-        size: r.size,
-        stars: r.stargazers_count,
-        description: r.description,
-        language: r.language,
-        topics: r.topics ?? [],
-        url: r.html_url,
-        hasIssues: r.has_issues,
-        hasWiki: r.has_wiki,
-        hasProjects: r.has_projects,
-      });
+    out.push(...batch.map(toRepo));
     if (batch.length < 100) break;
   }
   return out;
@@ -164,6 +187,55 @@ export async function applyChange(token: string, fullName: string, change: Chang
       await call(token, `/repos/${fullName}/subscription`, 'DELETE');
       return;
   }
+}
+
+/** Edits repo settings (name, description, visibility, features…) and returns the repo as GitHub now has it. */
+export async function updateRepo(token: string, fullName: string, body: Record<string, unknown>): Promise<Repo> {
+  return toRepo((await (await call(token, `/repos/${fullName}`, 'PATCH', body)).json()) as RawRepo);
+}
+
+export async function setTopics(token: string, fullName: string, names: string[]): Promise<void> {
+  await call(token, `/repos/${fullName}/topics`, 'PUT', { names });
+}
+
+export type NewRepo = { name: string; description?: string; private: boolean; auto_init: boolean; gitignore_template?: string; license_template?: string; homepage?: string };
+
+export async function createRepo(token: string, body: NewRepo): Promise<Repo> {
+  return toRepo((await (await call(token, '/user/repos', 'POST', body)).json()) as RawRepo);
+}
+
+/** Starts a fork into the user's account. GitHub finishes copying in the background. */
+export async function forkRepo(token: string, fullName: string): Promise<Repo> {
+  return toRepo((await (await call(token, `/repos/${fullName}/forks`, 'POST', {})).json()) as RawRepo);
+}
+
+/** Hands the repo to another user or org. They may have to accept it before it moves. */
+export async function transferRepo(token: string, fullName: string, newOwner: string): Promise<void> {
+  await call(token, `/repos/${fullName}/transfer`, 'POST', { new_owner: newOwner });
+}
+
+export type Branch = { name: string; protected: boolean };
+
+export async function listBranches(token: string, fullName: string): Promise<Branch[]> {
+  const out: Branch[] = [];
+  for (let page = 1; page < 50; page++) {
+    const batch = (await (await call(token, `/repos/${fullName}/branches?per_page=100&page=${page}`)).json()) as Branch[];
+    out.push(...batch.map((b) => ({ name: b.name, protected: b.protected })));
+    if (batch.length < 100) break;
+  }
+  return out;
+}
+
+export async function deleteBranch(token: string, fullName: string, branch: string): Promise<void> {
+  await call(token, `/repos/${fullName}/git/refs/heads/${branch.split('/').map(encodeURIComponent).join('/')}`, 'DELETE');
+}
+
+export async function gitignoreTemplates(token: string): Promise<string[]> {
+  return (await (await call(token, '/gitignore/templates')).json()) as string[];
+}
+
+export async function licenses(token: string): Promise<{ key: string; name: string }[]> {
+  return ((await (await call(token, '/licenses')).json()) as { key: string; name: string }[]).map((l) => ({ key: l.key, name: l.name }));
 }
 
 export const TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=repo,delete_repo,notifications&description=GHRMT';

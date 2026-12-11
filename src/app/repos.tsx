@@ -84,6 +84,7 @@ export default function Repos() {
                   {user.login}
                 </Text>
               </View>
+              <HeaderButton icon="add" label="New repo" onPress={() => router.push('/create')} />
               <HeaderButton icon="insights" label="Insights" onPress={() => router.push('/insights')} />
               <HeaderButton icon="ios-share" label="Export shown repos as CSV" onPress={exportCsv} disabled={!shown.length} />
               <HeaderButton icon="logout" label="Sign out" onPress={askSignOut} />
@@ -145,7 +146,7 @@ export default function Repos() {
                     <Text style={[text.small, { color: colors.text, textDecorationLine: 'underline' }]}>{allShown ? 'Clear shown' : 'Select all shown'}</Text>
                   </Pressable>
                 </View>
-                <Text style={text.small}>Tip: long-press a repo to select it and everything above it.</Text>
+                <Text style={text.small}>Tap a repo to select it, long-press to select it and everything above, or tap › to open it.</Text>
               </View>
             ) : null}
             {error ? <Message icon="cloud-off" title="Couldn’t load repos" body={error} action={<Button label="Try again" icon="refresh" onPress={refresh} />} /> : null}
@@ -173,7 +174,7 @@ export default function Repos() {
         }
         renderItem={({ item, index }) => (
           <Animated.View entering={index < 10 ? enterUp(index * 30) : undefined}>
-            <RepoRow repo={item} full={source !== 'owned'} on={selected.has(item.id)} sort={sort} onPress={() => toggle(item)} onLongPress={() => range(item)} />
+            <RepoRow repo={item} full={source !== 'owned'} on={selected.has(item.id)} sort={sort} onPress={() => toggle(item)} onLongPress={() => range(item)} onOpen={() => router.push(`/repo/${item.id}`)} />
           </Animated.View>
         )}
       />
@@ -223,7 +224,7 @@ function Toggle({ label, on, onPress, icon, quiet }: { label: string; on: boolea
   );
 }
 
-function RepoRow({ repo, full, on, sort, onPress, onLongPress }: { repo: Repo; full: boolean; on: boolean; sort: SortMode; onPress: () => void; onLongPress: () => void }) {
+function RepoRow({ repo, full, on, sort, onPress, onLongPress, onOpen }: { repo: Repo; full: boolean; on: boolean; sort: SortMode; onPress: () => void; onLongPress: () => void; onOpen: () => void }) {
   const tags = [repo.private ? 'Private' : null, repo.fork ? 'Fork' : null, repo.archived ? 'Archived' : null].filter(Boolean).join(' · ');
   const when = sort === 'stale' ? `pushed ${ago(repo.pushedAt)}` : sort === 'size' ? formatSize(repo.size) : `created ${monthYear(repo.createdAt)}`;
   return (
@@ -231,7 +232,7 @@ function RepoRow({ repo, full, on, sort, onPress, onLongPress }: { repo: Repo; f
       accessibilityRole="checkbox"
       accessibilityState={{ checked: on }}
       accessibilityLabel={full ? repo.fullName : repo.name}
-      accessibilityHint="Long-press to select it and every repo above it"
+      accessibilityHint="Tap to select. Long-press to select it and every repo above it"
       onPress={onPress}
       onLongPress={onLongPress}
       delayLongPress={350}
@@ -268,6 +269,9 @@ function RepoRow({ repo, full, on, sort, onPress, onLongPress }: { repo: Repo; f
               {tags ? ` · ${tags}` : ''}
             </Text>
           </View>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Open ${repo.name}`} hitSlop={8} onPress={onOpen} style={s.open}>
+            <Icon name="chevron-right" size={24} color={colors.textDim} />
+          </Pressable>
         </Animated.View>
       )}
     </Pressable>
@@ -282,5 +286,6 @@ const s = StyleSheet.create({
   toggleText: { fontFamily: fonts.displayBold, fontSize: 17, letterSpacing: 0.6, textTransform: 'uppercase' },
   row: { height: ROW, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   box: { width: 24, height: 24, borderRadius: radius.sm, borderWidth: 1.5, borderColor: colors.borderStrong, alignItems: 'center', justifyContent: 'center' },
+  open: { width: 44, height: 56, marginRight: -space.sm, alignItems: 'center', justifyContent: 'center' },
   clear: { width: 54, minHeight: 54, borderRadius: radius.sm, borderWidth: 1.5, borderColor: colors.borderStrong, alignItems: 'center', justifyContent: 'center' },
 });

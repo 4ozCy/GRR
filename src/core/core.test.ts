@@ -5,6 +5,7 @@ import type { Repo } from '../github/api.ts';
 import { ACTIONS, actionById, actionsFor, cleanTopic, plan } from './actions.ts';
 import { ALL, QUICK, ago, filterRepos, insights, languages, sortRepos, toCsv, upTo } from './repos.ts';
 import { runAll } from './run.ts';
+import { diff, draftOf, nameProblem, parseTopics } from './edit.ts';
 
 const repo = (id: number, name: string, created: string, extra: Partial<Repo> = {}): Repo => ({
   id,
@@ -24,6 +25,12 @@ const repo = (id: number, name: string, created: string, extra: Partial<Repo> = 
   hasIssues: true,
   hasWiki: true,
   hasProjects: true,
+  homepage: null,
+  defaultBranch: 'main',
+  isTemplate: false,
+  forks: 0,
+  openIssues: 0,
+  owner: 'me',
   ...extra,
 });
 
@@ -223,4 +230,25 @@ test('csv quotes cells with commas, quotes and line breaks', () => {
   assert.ok(head.startsWith('name,url,visibility'));
   assert.ok(row.startsWith('me/a,https://github.com/me/a,public,false,false,,0,1,'));
   assert.ok(csv.endsWith(',x y,"Hi, ""you""\nthere"'));
+});
+
+test('nameProblem accepts GitHub names and rejects the rest', () => {
+  assert.equal(nameProblem('my-repo_2.0'), null);
+  assert.ok(nameProblem(''));
+  assert.ok(nameProblem('..'));
+  assert.ok(nameProblem('has space'));
+  assert.ok(nameProblem('x'.repeat(101)));
+});
+
+test('parseTopics splits, cleans, dedupes and reports bad ones', () => {
+  const { topics, bad } = parseTopics('React, react native  CLI ,,!!!');
+  assert.deepEqual(topics, ['react', 'native', 'cli']);
+  assert.deepEqual(bad, ['!!!']);
+});
+
+test('diff sends only changed fields', () => {
+  const r = R[0];
+  assert.deepEqual(diff(r, draftOf(r)), { body: {}, topics: null });
+  const d = { ...draftOf(r), name: ' beta2 ', private: true, topics: 'tools' };
+  assert.deepEqual(diff(r, d), { body: { name: 'beta2', private: true }, topics: ['tools'] });
 });
