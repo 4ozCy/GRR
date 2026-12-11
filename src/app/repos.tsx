@@ -1,31 +1,38 @@
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, FlatList, Image, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, Field, Icon, Message, RollingNumber, Skeleton, footer, text } from '../components/ui.tsx';
+import { ActionSheet } from '../components/action-sheet.tsx';
+import { Button, Field, Icon, Message, RollingNumber, Segmented, Skeleton, footer, text, type IconName } from '../components/ui.tsx';
+import { SOURCES, type Source } from '../core/actions.ts';
 import type { Repo } from '../github/api.ts';
-import { ALL, SORTS, ago, filterRepos, monthYear, plural, sortRepos, upTo, type Filters, type SortMode } from '../core/repos.ts';
+import { ALL, SORTS, ago, filterRepos, formatSize, languages, monthYear, plural, quickPicks, sortRepos, toCsv, upTo, type Filters, type SortMode } from '../core/repos.ts';
 import { CSS_EASE_OUT, enterFade, enterUp } from '../motion.ts';
-import { getState, refreshRepos, setState, signOut, useSession } from '../session.ts';
+import { currentRepos, getState, refreshRepos, setState, signOut, switchSource, useSession } from '../session.ts';
 import { colors, fonts, radius, space, type } from '../theme.ts';
 
 const ROW = 84;
 
 export default function Repos() {
   const insets = useSafeAreaInsets();
-  const { token, user, repos, selected, loading, loadError: error } = useSession((s) => s);
+  const { token, user, selected, loading, loadError: error, source } = useSession((s) => s);
+  const repos = useSession(currentRepos);
   const [sort, setSort] = useState<SortMode>('oldest');
   const [filters, setFilters] = useState<Filters>(ALL);
   const [query, setQuery] = useState('');
+  const [lang, setLang] = useState<string | null>(null);
+  const [menu, setMenu] = useState(false);
   useEffect(() => {
     if (!token) router.replace('/');
-    else if (!repos) refreshRepos();
-  }, [token, repos]);
+    else if (!repos && !loading && !error) refreshRepos();
+  }, [token, repos, loading, error]);
   const refresh = refreshRepos;
 
-  const shown = useMemo(() => sortRepos(filterRepos(repos ?? [], filters, query), sort), [repos, filters, query, sort]);
+  const shown = useMemo(() => sortRepos(filterRepos(repos ?? [], filters, query, lang), sort), [repos, filters, query, lang, sort]);
+  const langs = useMemo(() => languages(repos ?? []).slice(0, 12), [repos]);
+  const quick = useMemo(() => quickPicks(shown), [shown]);
   const select = (ids: number[], on: boolean) => {
     const next = new Set(getState().selected);
     ids.forEach((id) => (on ? next.add(id) : next.delete(id)));
@@ -40,6 +47,11 @@ export default function Repos() {
     select(upTo(shown, r.id), true);
   };
   const allShown = shown.length > 0 && shown.every((r) => selected.has(r.id));
+  const changeSource = (v: Source) => {
+    setLang(null);
+    switchSource(v);
+  };
+  const exportCsv = () => Share.share({ title: 'GHRMT repos', message: toCsv(shown) }).catch(() => {});
 
   function askSignOut() {
     Alert.alert('Sign out?', 'The token is removed from this phone. Revoke it on GitHub too if you won’t use it again.', [
@@ -67,14 +79,14 @@ export default function Repos() {
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
               <Image source={{ uri: user.avatar }} style={s.avatar} accessibilityIgnoresInvertColors />
               <View style={{ flex: 1 }}>
-                <Text style={text.label}>GHRR</Text>
+                <Text style={text.label}>GHRMT</Text>
                 <Text style={type.title} numberOfLines={1} selectable>
                   {user.login}
                 </Text>
               </View>
-              <Pressable accessibilityRole="button" accessibilityLabel="Sign out" hitSlop={8} onPress={askSignOut} style={s.iconBtn}>
-                <Icon name="logout" color={colors.textDim} />
-              </Pressable>
+              <HeaderButton icon="insights" label="Insights" onPress={() => router.push('/insights')} />
+              <HeaderButton icon="ios-share" label="Export shown repos as CSV" onPress={exportCsv} disabled={!shown.length} />
+              <HeaderButton icon="logout" label="Sign out" onPress={askSignOut} />
             </View>
 
             <View style={s.stats}>
@@ -83,12 +95,14 @@ export default function Repos() {
                 <Text style={text.label}>Repos</Text>
               </View>
               <View style={{ flex: 1 }}>
-                <RollingNumber value={n} style={[type.number, n ? { color: colors.danger } : null]} />
+                <RollingNumber value={n} style={type.number} />
                 <Text style={text.label}>Selected</Text>
               </View>
             </View>
 
-            <Field value={query} onChangeText={setQuery} placeholder="Search name or description" icon="search" />
+            <Segmented options={SOURCES} value={source} onChange={changeSource} />
+
+            <Field value={query} onChangeText={setQuery} placeholder="Search name, description or topic" icon="search" />
 
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }} style={{ marginHorizontal: -space.lg }}>
               <View style={{ width: space.lg - space.sm }} />
@@ -102,6 +116,26 @@ export default function Repos() {
                 <Toggle key={k} label={k} icon={filters[k] ? 'check' : 'close'} on={filters[k]} quiet onPress={() => setFilters({ ...filters, [k]: !filters[k] })} />
               ))}
             </View>
+            {langs.length > 1 ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }} style={{ marginHorizontal: -space.lg }}>
+                <View style={{ width: space.lg - space.sm }} />
+                <Toggle label="All languages" on={!lang} onPress={() => setLang(null)} />
+                {langs.map((l) => (
+                  <Toggle key={l.name} label={`${l.name} ${l.count}`} on={lang === l.name} onPress={() => setLang(lang === l.name ? null : l.name)} />
+                ))}
+                <View style={{ width: space.lg - space.sm }} />
+              </ScrollView>
+            ) : null}
+            {quick.length ? (
+              <View style={{ gap: space.sm }}>
+                <Text style={text.label}>Quick select</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+                  {quick.map((q) => (
+                    <Toggle key={q.id} label={`${q.label} ${q.ids.length}`} on={q.ids.every((id) => selected.has(id))} quiet onPress={() => select(q.ids, !q.ids.every((id) => selected.has(id)))} />
+                  ))}
+                </View>
+              </View>
+            ) : null}
 
             {repos && shown.length ? (
               <View style={{ gap: space.sm }}>
@@ -130,12 +164,16 @@ export default function Repos() {
               </View>
             )
           ) : (
-            <Message icon="inventory-2" title={repos.length ? 'Nothing matches' : 'No repos'} body={repos.length ? 'Change the search or filters.' : 'This account doesn’t own any repositories.'} />
+            <Message
+              icon="inventory-2"
+              title={repos.length ? 'Nothing matches' : 'No repos'}
+              body={repos.length ? 'Change the search or filters.' : source === 'owned' ? 'This account doesn’t own any repositories.' : source === 'starred' ? 'You haven’t starred any repos.' : 'You aren’t watching any repos.'}
+            />
           )
         }
         renderItem={({ item, index }) => (
           <Animated.View entering={index < 10 ? enterUp(index * 30) : undefined}>
-            <RepoRow repo={item} on={selected.has(item.id)} sort={sort} onPress={() => toggle(item)} onLongPress={() => range(item)} />
+            <RepoRow repo={item} full={source !== 'owned'} on={selected.has(item.id)} sort={sort} onPress={() => toggle(item)} onLongPress={() => range(item)} />
           </Animated.View>
         )}
       />
@@ -143,7 +181,7 @@ export default function Repos() {
         <Animated.View entering={enterFade} style={[footer, { paddingBottom: space.lg + insets.bottom }]}>
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             <View style={{ flex: 1 }}>
-              <Button icon="delete-outline" kind="danger" label={`Review ${plural(n, 'repo')}`} onPress={() => router.push('/review')} />
+              <Button icon="bolt" label={`Actions · ${plural(n, 'repo')}`} onPress={() => setMenu(true)} />
             </View>
             <Pressable accessibilityRole="button" accessibilityLabel="Clear selection" onPress={() => setState({ selected: new Set() })} style={s.clear}>
               <Icon name="close" color={colors.textDim} />
@@ -151,7 +189,22 @@ export default function Repos() {
           </View>
         </Animated.View>
       ) : null}
+      <ActionSheet
+        visible={menu}
+        source={source}
+        count={n}
+        onClose={() => setMenu(false)}
+        onPick={(a, topic) => router.push({ pathname: '/review', params: topic ? { action: a.id, topic } : { action: a.id } })}
+      />
     </View>
+  );
+}
+
+function HeaderButton({ icon, label, onPress, disabled }: { icon: IconName; label: string; onPress: () => void; disabled?: boolean }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} disabled={disabled} hitSlop={4} onPress={onPress} style={[s.iconBtn, disabled && { opacity: 0.4 }]}>
+      <Icon name={icon} color={colors.textDim} />
+    </Pressable>
   );
 }
 
@@ -170,14 +223,14 @@ function Toggle({ label, on, onPress, icon, quiet }: { label: string; on: boolea
   );
 }
 
-function RepoRow({ repo, on, sort, onPress, onLongPress }: { repo: Repo; on: boolean; sort: SortMode; onPress: () => void; onLongPress: () => void }) {
+function RepoRow({ repo, full, on, sort, onPress, onLongPress }: { repo: Repo; full: boolean; on: boolean; sort: SortMode; onPress: () => void; onLongPress: () => void }) {
   const tags = [repo.private ? 'Private' : null, repo.fork ? 'Fork' : null, repo.archived ? 'Archived' : null].filter(Boolean).join(' · ');
-  const when = sort === 'stale' ? `pushed ${ago(repo.pushedAt)}` : sort === 'size' ? `${(repo.size / 1024).toFixed(1)} MB` : `created ${monthYear(repo.createdAt)}`;
+  const when = sort === 'stale' ? `pushed ${ago(repo.pushedAt)}` : sort === 'size' ? formatSize(repo.size) : `created ${monthYear(repo.createdAt)}`;
   return (
     <Pressable
       accessibilityRole="checkbox"
       accessibilityState={{ checked: on }}
-      accessibilityLabel={repo.name}
+      accessibilityLabel={full ? repo.fullName : repo.name}
       accessibilityHint="Long-press to select it and every repo above it"
       onPress={onPress}
       onLongPress={onLongPress}
@@ -188,7 +241,7 @@ function RepoRow({ repo, on, sort, onPress, onLongPress }: { repo: Repo; on: boo
           style={[
             s.row,
             { transitionProperty: 'backgroundColor', transitionDuration: '150ms', transitionTimingFunction: CSS_EASE_OUT },
-            on && { backgroundColor: colors.dangerSoft },
+            on && { backgroundColor: colors.accentSoft },
             pressed && { backgroundColor: colors.surfaceStrong },
           ]}
         >
@@ -196,18 +249,18 @@ function RepoRow({ repo, on, sort, onPress, onLongPress }: { repo: Repo; on: boo
             style={[
               s.box,
               { transitionProperty: ['backgroundColor', 'borderColor', 'transform'], transitionDuration: '150ms', transitionTimingFunction: CSS_EASE_OUT },
-              on && { backgroundColor: colors.danger, borderColor: colors.danger },
+              on && { backgroundColor: colors.text, borderColor: colors.text },
               pressed && { transform: [{ scale: 0.9 }] },
             ]}
           >
-            {on ? <Icon name="check" size={16} color={colors.dangerText} /> : null}
+            {on ? <Icon name="check" size={16} color={colors.bg} /> : null}
           </Animated.View>
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={type.rowTitle} numberOfLines={1}>
-              {repo.name}
+              {full ? repo.fullName : repo.name}
             </Text>
             <Text style={type.meta} numberOfLines={1}>
-              {repo.description || repo.language || 'No description'}
+              {[repo.language, repo.description || (repo.language ? null : 'No description')].filter(Boolean).join(' · ')}
             </Text>
             <Text style={[type.meta, { fontVariant: ['tabular-nums'] }]} numberOfLines={1}>
               {when}

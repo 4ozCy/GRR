@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "GHRR",
+    "name": "GHRMT",
     "slug": "ghrr",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "scheme": "ghrr",
     "orientation": "portrait",
     "icon": "./assets/icon.png",

@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Repo } from '../github/api.ts';
-import { ALL, ago, filterRepos, sortRepos, upTo } from './repos.ts';
-import { deleteAll } from './run.ts';
+import { ACTIONS, actionById, actionsFor, cleanTopic, plan } from './actions.ts';
+import { ALL, QUICK, ago, filterRepos, insights, languages, sortRepos, toCsv, upTo } from './repos.ts';
+import { runAll } from './run.ts';
 
 const repo = (id: number, name: string, created: string, extra: Partial<Repo> = {}): Repo => ({
   id,
@@ -18,6 +19,11 @@ const repo = (id: number, name: string, created: string, extra: Partial<Repo> = 
   stars: 0,
   description: null,
   language: null,
+  topics: [],
+  url: `https://github.com/me/${name}`,
+  hasIssues: true,
+  hasWiki: true,
+  hasProjects: true,
   ...extra,
 });
 
@@ -77,7 +83,7 @@ const noWait = async () => {};
 test('deletes in order and reports progress', async () => {
   const seen: string[] = [];
   const progress: number[] = [];
-  const res = await deleteAll(['a', 'b', 'c'], async (n) => void seen.push(n), { wait: noWait, onProgress: (r) => progress.push(r.length) });
+  const res = await runAll(['a', 'b', 'c'], async (n) => void seen.push(n), { wait: noWait, onProgress: (r) => progress.push(r.length) });
   assert.deepEqual(seen, ['a', 'b', 'c']);
   assert.deepEqual(progress, [1, 2, 3]);
   assert.equal(res.results.every((r) => r.ok), true);
@@ -85,7 +91,7 @@ test('deletes in order and reports progress', async () => {
 });
 
 test('keeps going past a failed repo', async () => {
-  const res = await deleteAll(['a', 'b'], async (n) => {
+  const res = await runAll(['a', 'b'], async (n) => {
     if (n === 'a') throw { status: 404, message: 'Not found.' };
   }, { wait: noWait });
   assert.deepEqual(res.results, [{ name: 'a', ok: false, error: 'Not found.' }, { name: 'b', ok: true }]);
@@ -94,7 +100,7 @@ test('keeps going past a failed repo', async () => {
 test('waits out a rate limit and retries', async () => {
   let calls = 0;
   const waits: number[] = [];
-  const res = await deleteAll(['a'], async () => {
+  const res = await runAll(['a'], async () => {
     if (++calls === 1) throw { status: 403, retryAfter: 5, message: 'limited' };
   }, { wait: async (ms) => void waits.push(ms), gapMs: 0 });
   assert.equal(calls, 2);
@@ -104,7 +110,7 @@ test('waits out a rate limit and retries', async () => {
 
 test('gives up after repeated rate limits', async () => {
   let calls = 0;
-  const res = await deleteAll(['a'], async () => {
+  const res = await runAll(['a'], async () => {
     calls++;
     throw { status: 429, retryAfter: 1, message: 'limited' };
   }, { wait: noWait });
@@ -114,7 +120,7 @@ test('gives up after repeated rate limits', async () => {
 
 test('stops everything on a rejected token', async () => {
   const seen: string[] = [];
-  const res = await deleteAll(['a', 'b', 'c'], async (n) => {
+  const res = await runAll(['a', 'b', 'c'], async (n) => {
     seen.push(n);
     throw { status: 401, message: 'bad token' };
   }, { wait: noWait });
@@ -125,10 +131,96 @@ test('stops everything on a rejected token', async () => {
 test('stop request ends the run between repos', async () => {
   let stop = false;
   const seen: string[] = [];
-  const res = await deleteAll(['a', 'b', 'c'], async (n) => {
+  const res = await runAll(['a', 'b', 'c'], async (n) => {
     seen.push(n);
     if (n === 'a') stop = true;
   }, { wait: noWait, shouldStop: () => stop });
   assert.deepEqual(seen, ['a']);
   assert.equal(res.stopped, true);
+});
+
+const act = (id: string) => actionById(id)!;
+
+test('every action belongs to one list and the menus cover all of them', () => {
+  const total = actionsFor('owned').length + actionsFor('starred').length + actionsFor('watching').length;
+  assert.equal(total, ACTIONS.length);
+  assert.deepEqual(actionsFor('starred').map((a) => a.id), ['unstar']);
+});
+
+test('archive skips archived repos; other edits skip them as read-only', () => {
+  const { todo, skipped } = plan(act('archive'), R);
+  assert.deepEqual(todo.map((r) => r.id), [1, 2, 3]);
+  assert.equal(skipped[0].reason, 'Already archived.');
+  assert.match(plan(act('private'), R).skipped.find((x) => x.repo.id === 4)!.reason, /read-only/);
+  assert.deepEqual(plan(act('unarchive'), R).todo.map((r) => r.id), [4]);
+});
+
+test('visibility actions skip repos already there', () => {
+  assert.deepEqual(plan(act('private'), R).todo.map((r) => r.id), [1, 3]);
+  assert.deepEqual(plan(act('public'), R).todo.map((r) => r.id), [2]);
+});
+
+test('topic actions build the full topic list', () => {
+  const tagged = { ...R[0], topics: ['old'] };
+  assert.deepEqual(act('addTopic').change(R[0], 'old'), { kind: 'topics', names: ['old'] });
+  assert.equal(act('addTopic').skip(tagged, 'old'), 'Already has this topic.');
+  assert.deepEqual(act('removeTopic').change(tagged, 'old'), { kind: 'topics', names: [] });
+  assert.deepEqual(act('removeTopic').after(tagged, 'old').topics, []);
+  assert.equal(act('removeTopic').skip(R[0], 'old'), 'Doesn’t have this topic.');
+});
+
+test('cleanTopic follows GitHub topic rules', () => {
+  assert.equal(cleanTopic(' Old Projects '), 'old-projects');
+  assert.equal(cleanTopic('-bad'), null);
+  assert.equal(cleanTopic(''), null);
+  assert.equal(cleanTopic('x'.repeat(51)), null);
+});
+
+test('language filter and counts', () => {
+  const L = [repo(1, 'a', '2020-01-01T00:00:00Z', { language: 'Go' }), repo(2, 'b', '2020-01-01T00:00:00Z', { language: 'TS' }), repo(3, 'c', '2020-01-01T00:00:00Z', { language: 'TS' }), repo(4, 'd', '2020-01-01T00:00:00Z')];
+  assert.deepEqual(languages(L), [{ name: 'TS', count: 2 }, { name: 'Go', count: 1 }]);
+  assert.deepEqual(filterRepos(L, ALL, '', 'TS').map((r) => r.id), [2, 3]);
+});
+
+test('search also matches topics and owner', () => {
+  const T = [repo(1, 'a', '2020-01-01T00:00:00Z', { topics: ['school'] }), repo(2, 'b', '2020-01-01T00:00:00Z', { fullName: 'other/b' })];
+  assert.deepEqual(filterRepos(T, ALL, 'school').map((r) => r.id), [1]);
+  assert.deepEqual(filterRepos(T, ALL, 'other/').map((r) => r.id), [2]);
+});
+
+test('quick selects', () => {
+  const now = Date.parse('2026-01-01T00:00:00Z');
+  const Q = [
+    repo(1, 'empty', '2025-01-01T00:00:00Z', { size: 0 }),
+    repo(2, 'fork', '2025-01-01T00:00:00Z', { fork: true, pushedAt: '2024-06-01T00:00:00Z' }),
+    repo(3, 'used-fork', '2025-01-01T00:00:00Z', { fork: true, pushedAt: '2025-03-01T00:00:00Z' }),
+    repo(4, 'stale', '2020-01-01T00:00:00Z', { description: 'x', stars: 2 }),
+  ];
+  const pick = (id: string) => Q.filter((r) => QUICK.find((q) => q.id === id)!.test(r, now)).map((r) => r.id);
+  assert.deepEqual(pick('empty'), [1]);
+  assert.deepEqual(pick('untouched'), [2]);
+  assert.deepEqual(pick('stale'), [4]);
+  assert.deepEqual(pick('nodesc'), [1, 2, 3]);
+  assert.deepEqual(pick('nostars'), [1, 2, 3]);
+});
+
+test('insights totals and standouts', () => {
+  const i = insights(R, Date.parse('2026-01-01T00:00:00Z'));
+  assert.equal(i.count, 4);
+  assert.equal(i.private, 1);
+  assert.equal(i.forks, 1);
+  assert.equal(i.archived, 1);
+  assert.equal(i.sizeKb, 10);
+  assert.equal(i.oldest?.id, 2);
+  assert.equal(i.newest?.id, 3);
+  assert.equal(i.biggest?.id, 4);
+  assert.equal(insights([]).oldest, null);
+});
+
+test('csv quotes cells with commas, quotes and line breaks', () => {
+  const csv = toCsv([repo(1, 'a', '2020-01-01T00:00:00Z', { description: 'Hi, "you"\nthere', topics: ['x', 'y'] })]);
+  const [head, row] = csv.split('\n');
+  assert.ok(head.startsWith('name,url,visibility'));
+  assert.ok(row.startsWith('me/a,https://github.com/me/a,public,false,false,,0,1,'));
+  assert.ok(csv.endsWith(',x y,"Hi, ""you""\nthere"'));
 });

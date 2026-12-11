@@ -1,4 +1,4 @@
-// Bottom-sheet confirmation for destructive actions. Same contract as Alert.alert's Cancel / Confirm pair:
+// Bottom-sheet confirmation for bulk actions (red when `danger`). Same contract as Alert.alert's Cancel / Confirm pair:
 // exactly one of onCancel / onConfirm fires per opening. Android back and a downward drag both cancel.
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
@@ -18,9 +18,12 @@ type Props = {
   confirmLabel: string;
   onConfirm: () => void;
   onCancel: () => void;
+  /** Red accents and a destructive button. Off for actions you can undo. */
+  danger?: boolean;
 };
 
-export function ConfirmSheet({ visible, icon, title, points, confirmLabel, onConfirm, onCancel }: Props) {
+export function ConfirmSheet({ visible, icon, title, points, confirmLabel, onConfirm, onCancel, danger = true }: Props) {
+  const tint = danger ? colors.danger : colors.text;
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   // Stays mounted through the exit animation after `visible` turns false.
@@ -78,7 +81,7 @@ export function ConfirmSheet({ visible, icon, title, points, confirmLabel, onCon
                 borderTopLeftRadius: radius.lg,
                 borderTopRightRadius: radius.lg,
                 borderTopWidth: 3,
-                borderTopColor: colors.danger,
+                borderTopColor: tint,
                 padding: space.xl,
                 paddingTop: space.md,
                 paddingBottom: space.xl + insets.bottom,
@@ -90,8 +93,8 @@ export function ConfirmSheet({ visible, icon, title, points, confirmLabel, onCon
           >
             <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.surfaceStrong }} />
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-              <View style={{ width: 48, height: 48, borderRadius: 2, borderWidth: 1.5, borderColor: colors.danger, alignItems: 'center', justifyContent: 'center' }}>
-                <Icon name={icon} size={24} color={colors.danger} />
+              <View style={{ width: 48, height: 48, borderRadius: 2, borderWidth: 1.5, borderColor: tint, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name={icon} size={24} color={tint} />
               </View>
               <Text style={[type.title, { flex: 1 }]} accessibilityRole="header">
                 {title}
@@ -104,13 +107,13 @@ export function ConfirmSheet({ visible, icon, title, points, confirmLabel, onCon
                   entering={enterUp(120 + i * 70)}
                   style={{ flexDirection: 'row', gap: space.md, paddingVertical: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }}
                 >
-                  <Icon name={p.icon} size={18} color={colors.danger} />
+                  <Icon name={p.icon} size={18} color={tint} />
                   <Text style={[type.body, { flex: 1 }]}>{p.text}</Text>
                 </Animated.View>
               ))}
             </View>
             <View style={{ gap: space.sm, marginTop: space.xs }}>
-              <Button icon={icon} label={confirmLabel} kind="destructive" onPress={onConfirm} disabled={!visible} />
+              <Button icon={icon} label={confirmLabel} kind={danger ? 'destructive' : 'primary'} onPress={onConfirm} disabled={!visible} />
               <Button label="Cancel" kind="secondary" onPress={onCancel} disabled={!visible} />
             </View>
           </Animated.View>

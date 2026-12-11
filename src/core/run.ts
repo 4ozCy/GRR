@@ -1,11 +1,11 @@
-// Deletes repos one at a time. Waits out rate limits (twice per repo at most), stops on a dead token,
-// and lets the user stop between repos. Never runs two deletes at once.
+// Runs one GitHub call per repo, one at a time. Waits out rate limits (twice per repo at most), stops on a dead token,
+// and lets the user stop between repos. Never runs two calls at once.
 export type Outcome = { name: string; ok: boolean; error?: string };
 type Failure = { status?: number; retryAfter?: number; message?: string };
 
 export type RunResult = { results: Outcome[]; stopped: boolean; fatal: string | null };
 
-export async function deleteAll(
+export async function runAll(
   names: string[],
   del: (name: string) => Promise<void>,
   opts: {

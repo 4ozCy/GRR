@@ -1,31 +1,51 @@
-# GHRR
+# GHRMT
 
-GitHub repo removal. Delete a pile of your GitHub repos at once, sorted oldest to newest (or newest, stale, name, size).
+GitHub repo multi-tool. Pick a stack of your GitHub repos and change them all at once from your phone.
 
-> Vibe-coded with Claude. Read what you select before you delete it.
+> Vibe-coded with Claude. Check what you select before you run anything.
 
-## Features
+## What it does
 
-- Sort by oldest, newest, stale (last push), name or size
-- Filter public, private, forks, archived, plus search
+**Bulk actions on your repos**
+- Delete (typed confirmation, 90-day restore link)
+- Archive and unarchive
+- Make private, make public (typed confirmation)
+- Add or remove a topic
+- Turn off issues, wiki or projects
+
+**Starred and watching**
+- Unstar repos in bulk
+- Unwatch repos in bulk to cut notifications
+
+**Finding the right repos**
+- Sort by oldest, newest, least active, name or size
+- Filter by public, private, forks, archived and language
+- Search names, owners, descriptions and topics
+- Quick select: empty repos, forks you never pushed to, no push in 2 years, no description, no stars
 - Long-press a repo to select it and everything above it
-- Review screen: type your username to confirm
-- Live progress with a Stop button, retries on rate limits
-- Free, no ads, no tracking
+
+**Also**
+- Insights: totals, languages, clean-up candidates, oldest, newest, biggest and most-starred repos
+- Export the shown list as CSV through the share sheet
+- Runs keep going in the background with a progress notification, and you get a notification when they finish
+- GHRMT skips repos an action can't touch and tells you why (archived repos are read-only, for example)
+
+Free, no ads, no tracking.
 
 ## Sign in
 
-GHRR uses a personal access token (classic) with the `repo` and `delete_repo` scopes. The app's "Open GitHub" button opens the token page with both scopes ticked. Paste the token back into the app.
+GHRMT uses a personal access token (classic) with the `repo`, `delete_repo` and `notifications` scopes. The "Open GitHub" button opens the token page with all three ticked. Paste the token back into the app.
 
-The token stays on your phone in the secure store. GHRR talks only to `api.github.com`.
+The token stays on your phone in the secure store. GHRMT talks only to `api.github.com`.
 
 ## Undo
 
-GitHub keeps deleted repos for 90 days at Settings > Repositories > Deleted repositories. Forks usually can't come back.
+- Deleted repos: GitHub keeps most for 90 days at Settings > Repositories > Deleted repositories. Forks usually can't come back.
+- Everything else: run the opposite action (unarchive, make private, remove topic) or star the repo again.
 
 ## Install
 
-Grab `ghrr.apk` from [Releases](../../releases).
+Grab `ghrmt.apk` from [Releases](../../releases). It installs as an update over GHRR.
 
 ## Build
 

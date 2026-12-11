@@ -1,11 +1,12 @@
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { Stack, useGlobalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useReducedMotion } from 'react-native-reanimated';
 import { Screen } from '../components/vfx.tsx';
+import { actionById } from '../core/actions.ts';
 import { useSession } from '../session.ts';
 import { colors, fonts } from '../theme.ts';
 
@@ -37,13 +38,17 @@ export default function RootLayout() {
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="repos" options={{ headerShown: false, animation: 'fade' }} />
         <Stack.Screen name="review" options={{ title: 'REVIEW' }} />
+        <Stack.Screen name="insights" options={{ title: 'INSIGHTS' }} />
       </Stack>
     </GestureHandlerRootView>
   );
 }
 
-/** The repo list glows in the account's colour; the review screen in a warning red. */
+/** Screens glow in the account's colour; the review screen turns red for actions you can't undo. */
 function Page({ route, children }: { route: string; children: ReactNode }) {
   const login = useSession((s) => s.user?.login ?? null);
-  return <Screen glow={route === 'repos' ? login : route === 'review' ? 'delete' : null}>{children}</Screen>;
+  const jobAction = useSession((s) => s.job?.action);
+  const { action } = useGlobalSearchParams<{ action?: string }>();
+  const danger = actionById(jobAction ?? action)?.danger;
+  return <Screen glow={route === 'index' ? null : route === 'review' && danger ? 'delete' : login}>{children}</Screen>;
 }

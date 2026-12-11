@@ -1,4 +1,6 @@
-// GitHub REST calls GHRR needs: who am I, list my repos, delete one. The token only ever goes to api.github.com.
+// GitHub REST calls GHRMT needs. The token only ever goes to api.github.com.
+import type { Change, Source } from '../core/actions.ts';
+
 export type Repo = {
   id: number;
   name: string;
@@ -13,6 +15,11 @@ export type Repo = {
   stars: number;
   description: string | null;
   language: string | null;
+  topics: string[];
+  url: string;
+  hasIssues: boolean;
+  hasWiki: boolean;
+  hasProjects: boolean;
 };
 
 export type User = { login: string; name: string | null; avatar: string };
@@ -30,12 +37,18 @@ export class GitHubError extends Error {
 
 const API = 'https://api.github.com';
 
-async function call(token: string, path: string, method = 'GET'): Promise<Response> {
+async function call(token: string, path: string, method = 'GET', body?: unknown): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(API + path, {
       method,
-      headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        ...(body === undefined ? null : { 'Content-Type': 'application/json' }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
     throw new GitHubError(0, 'No connection to GitHub. Check your internet and try again.');
@@ -55,9 +68,10 @@ async function call(token: string, path: string, method = 'GET'): Promise<Respon
     throw new GitHubError(res.status, 'GitHub is rate-limiting requests. Wait a minute and try again.', wait);
   }
   if (res.status === 401) throw new GitHubError(401, 'GitHub rejected the token. It may be expired or revoked. Sign in with a new one.');
+  // GitHub's own 403 text is specific ("Repository was archived so is read-only."), so show it when there is one.
   if (res.status === 403)
-    throw new GitHubError(403, 'The token isn’t allowed to do this. Classic tokens need the delete_repo scope; fine-grained tokens need Administration: write.');
-  if (res.status === 404) throw new GitHubError(404, 'Not found. It may already be deleted, or the token can’t see it.');
+    throw new GitHubError(403, msg || 'The token isn’t allowed to do this. Classic tokens need the repo and delete_repo scopes; fine-grained tokens need Administration: write.');
+  if (res.status === 404) throw new GitHubError(404, 'Not found. It may already be gone, or the token can’t see it.');
   throw new GitHubError(res.status, msg || `GitHub answered ${res.status}.`);
 }
 
@@ -85,13 +99,26 @@ type RawRepo = {
   stargazers_count: number;
   description: string | null;
   language: string | null;
+  topics?: string[];
+  html_url: string;
+  has_issues: boolean;
+  has_wiki: boolean;
+  has_projects: boolean;
 };
 
-/** Every repo the user owns (not org repos, not collaborations), 100 per page. */
-export async function listRepos(token: string): Promise<Repo[]> {
+const LIST_PATH: Record<Source, string> = {
+  // Only repos the user owns: org repos and collaborations aren't theirs to delete.
+  owned: '/user/repos?affiliation=owner&sort=created&direction=asc',
+  starred: '/user/starred?sort=created&direction=asc',
+  watching: '/user/subscriptions?',
+};
+
+/** Every repo in the list, 100 per page. */
+export async function listRepos(token: string, source: Source = 'owned'): Promise<Repo[]> {
   const out: Repo[] = [];
+  const base = LIST_PATH[source];
   for (let page = 1; page < 200; page++) {
-    const res = await call(token, `/user/repos?affiliation=owner&sort=created&direction=asc&per_page=100&page=${page}`);
+    const res = await call(token, `${base}${base.endsWith('?') ? '' : '&'}per_page=100&page=${page}`);
     const batch = (await res.json()) as RawRepo[];
     for (const r of batch)
       out.push({
@@ -107,15 +134,37 @@ export async function listRepos(token: string): Promise<Repo[]> {
         stars: r.stargazers_count,
         description: r.description,
         language: r.language,
+        topics: r.topics ?? [],
+        url: r.html_url,
+        hasIssues: r.has_issues,
+        hasWiki: r.has_wiki,
+        hasProjects: r.has_projects,
       });
     if (batch.length < 100) break;
   }
   return out;
 }
 
-export async function deleteRepo(token: string, fullName: string): Promise<void> {
-  await call(token, `/repos/${fullName}`, 'DELETE');
+/** Makes the one call a bulk action needs for one repo. */
+export async function applyChange(token: string, fullName: string, change: Change): Promise<void> {
+  switch (change.kind) {
+    case 'delete':
+      await call(token, `/repos/${fullName}`, 'DELETE');
+      return;
+    case 'patch':
+      await call(token, `/repos/${fullName}`, 'PATCH', change.body);
+      return;
+    case 'topics':
+      await call(token, `/repos/${fullName}/topics`, 'PUT', { names: change.names });
+      return;
+    case 'unstar':
+      await call(token, `/user/starred/${fullName}`, 'DELETE');
+      return;
+    case 'unwatch':
+      await call(token, `/repos/${fullName}/subscription`, 'DELETE');
+      return;
+  }
 }
 
-export const TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=repo,delete_repo&description=GHRR';
+export const TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=repo,delete_repo,notifications&description=GHRMT';
 export const RESTORE_URL = 'https://github.com/settings/deleted_repositories';

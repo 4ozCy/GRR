@@ -26,7 +26,7 @@ export default function SignIn() {
     const { user, scopes } = await getUser(t);
     // Web has no secure store: the session still works, it just isn't remembered.
     if (save) await saveToken(t).catch(() => {});
-    setState({ token: t, user, scopes, repos: null, selected: new Set() });
+    setState({ token: t, user, scopes, source: 'owned', lists: {}, selected: new Set(), job: null });
     router.replace('/repos');
   }
 
@@ -65,13 +65,15 @@ export default function SignIn() {
         <View style={{ position: 'absolute', right: -disc * 0.38, top: -disc * 0.06 }}>
           <Record size={disc} seed="delete" spinning={checking || busy} turn={turn} />
         </View>
-        <Text style={[text.label, { color: colors.text }]}>GHRR</Text>
+        <Text style={[text.label, { color: colors.text }]}>GHRMT · GitHub repo multi-tool</Text>
         <View style={{ marginTop: space.lg, maxWidth: width * 0.62 }}>
-          <Reveal style={s.hero}>Clear out old repos.</Reveal>
+          <Reveal style={s.hero}>Your repos, in bulk.</Reveal>
         </View>
         <Animated.View entering={enterUp(500)} style={{ flexDirection: 'row', gap: space.sm, marginTop: space.lg, flexWrap: 'wrap', maxWidth: width * 0.6 }}>
           <Chip label="Free" />
-          <Chip label="Bulk" />
+          <Chip label="Archive" />
+          <Chip label="Delete" />
+          <Chip label="Unstar" />
           <Chip label="No ads" />
         </Animated.View>
       </View>
@@ -90,7 +92,7 @@ export default function SignIn() {
             ) : null}
             <Animated.View entering={enterUp(250)} style={[s.card, { gap: space.lg }]}>
               <Step n={1} title="Make a token">
-                <Text style={text.small}>GitHub opens with the repo and delete_repo scopes ticked. Pick an expiry, tap Generate token, then copy it.</Text>
+                <Text style={text.small}>GitHub opens with the repo, delete_repo and notifications scopes ticked. Pick an expiry, tap Generate token, then copy it.</Text>
                 <Button label="Open GitHub" icon="open-in-new" kind="secondary" onPress={() => Linking.openURL(TOKEN_URL)} />
               </Step>
               <Step n={2} title="Paste it here">
