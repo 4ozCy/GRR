@@ -6,6 +6,7 @@ import { ACTIONS, actionById, actionsFor, cleanTopic, plan } from './actions.ts'
 import { ALL, QUICK, ago, filterRepos, insights, languages, sortRepos, toCsv, upTo } from './repos.ts';
 import { runAll } from './run.ts';
 import { diff, draftOf, nameProblem, parseTopics } from './edit.ts';
+import { fromBase64, parseInputs, pathProblem, refProblem, toBase64 } from './git.ts';
 
 const repo = (id: number, name: string, created: string, extra: Partial<Repo> = {}): Repo => ({
   id,
@@ -251,4 +252,23 @@ test('diff sends only changed fields', () => {
   assert.deepEqual(diff(r, draftOf(r)), { body: {}, topics: null });
   const d = { ...draftOf(r), name: ' beta2 ', private: true, topics: 'tools' };
   assert.deepEqual(diff(r, d), { body: { name: 'beta2', private: true }, topics: ['tools'] });
+});
+
+test('base64 round-trips UTF-8 and spots binary', () => {
+  for (const s of ['', 'a', 'ab', 'abc', 'héllo wörld ✓ 🎉\nline 2']) assert.equal(fromBase64(toBase64(s)), s);
+  assert.equal(toBase64('hi'), 'aGk=');
+  assert.equal(fromBase64('aGVs\nbG8=\n'), 'hello');
+  assert.equal(fromBase64('/w=='), null);
+});
+
+test('refProblem and pathProblem catch bad names', () => {
+  assert.equal(refProblem('v1.2.0'), null);
+  assert.equal(refProblem('release/2026'), null);
+  for (const bad of ['', 'v 1', 'a..b', 'x.lock', '-v', 'a/', 'a:b']) assert.ok(refProblem(bad), bad);
+  assert.equal(pathProblem('src/app.ts'), null);
+  for (const bad of ['', '/a', 'a//b', '../x', 'a/./b']) assert.ok(pathProblem(bad), bad);
+});
+
+test('parseInputs reads key=value lines', () => {
+  assert.deepEqual(parseInputs('env = prod\n\nnote=a=b\noops'), { inputs: { env: 'prod', note: 'a=b' }, bad: ['oops'] });
 });

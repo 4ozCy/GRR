@@ -13,6 +13,12 @@ GitHub repo multi-tool. Create, edit and clean up your GitHub repos from your ph
 - List branches and delete the ones you're done with (default and protected branches stay)
 - Archive, unarchive, transfer to another user or org, delete
 - Fork a starred or watched repo into your account
+
+**Git, from your phone**
+- Commit: open a text file on any branch, edit it, commit. Or create a new file. GHRMT won't overwrite a file you haven't opened.
+- Tags: push a tag at the latest commit of a branch, publish a release with generated notes, delete tags
+- Merge one branch into another (GitHub stops on conflicts and changes nothing)
+- Actions: run any workflow with a `workflow_dispatch` trigger on a branch, with inputs. See recent runs, cancel, re-run, or re-run failed jobs
 - Tap › on any row to open it
 
 **Bulk actions on your repos**
@@ -43,7 +49,7 @@ Free, no ads, no tracking.
 
 ## Sign in
 
-GHRMT uses a personal access token (classic) with the `repo`, `delete_repo` and `notifications` scopes. The "Open GitHub" button opens the token page with all three ticked. Paste the token back into the app.
+GHRMT uses a personal access token (classic) with the `repo`, `delete_repo`, `workflow` and `notifications` scopes. The "Open GitHub" button opens the token page with all four ticked. `workflow` lets you commit to files in `.github/workflows`. Older tokens without it still work for everything else. Paste the token back into the app.
 
 The token stays on your phone in the secure store. GHRMT talks only to `api.github.com`.
 

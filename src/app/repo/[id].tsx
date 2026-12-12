@@ -1,5 +1,5 @@
 // One repo: its stats, a settings form (rename, description, topics, default branch, visibility, features),
-// branches you can delete, and the actions that need more care: archive, transfer, delete, fork.
+// branches you can delete, git tools (commit, tags, merge, workflows), and the actions that need more care: archive, transfer, delete, fork.
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -8,6 +8,7 @@ import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConfirmSheet } from '../../components/confirm-sheet.tsx';
 import { Labeled, Pick, Section, ToggleRow } from '../../components/form.tsx';
+import { GitTools } from '../../components/git-tools.tsx';
 import { Button, Chip, Field, Icon, Message, Stat, StatusPanel, text } from '../../components/ui.tsx';
 import { diff, draftOf, nameProblem, parseTopics, type Draft } from '../../core/edit.ts';
 import { ago, formatSize, monthYear } from '../../core/repos.ts';
@@ -286,6 +287,8 @@ function Owned({ token, repo }: { token: string; repo: Repo }) {
           </View>
         )}
       </Section>
+
+      {branches && !repo.archived ? <GitTools token={token} repo={repo} branches={branches} onChanged={loadBranches} /> : null}
 
       <Section title="Danger zone">
         {!repo.archived ? <Button label="Archive" icon="inventory-2" kind="secondary" busy={archiving} onPress={() => setArchived(true)} /> : null}

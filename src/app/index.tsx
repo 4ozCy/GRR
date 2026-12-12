@@ -92,7 +92,7 @@ export default function SignIn() {
             ) : null}
             <Animated.View entering={enterUp(250)} style={[s.card, { gap: space.lg }]}>
               <Step n={1} title="Make a token">
-                <Text style={text.small}>GitHub opens with the repo, delete_repo and notifications scopes ticked. Pick an expiry, tap Generate token, then copy it.</Text>
+                <Text style={text.small}>GitHub opens with the repo, delete_repo, workflow and notifications scopes ticked. Pick an expiry, tap Generate token, then copy it.</Text>
                 <Button label="Open GitHub" icon="open-in-new" kind="secondary" onPress={() => Linking.openURL(TOKEN_URL)} />
               </Step>
               <Step n={2} title="Paste it here">
